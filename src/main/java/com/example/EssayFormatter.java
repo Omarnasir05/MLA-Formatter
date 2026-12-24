@@ -1,16 +1,19 @@
 package com.example;
 
-import java.io.BufferedReader;
 import java.io.FileOutputStream;
-import java.io.FileReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Scanner;
 import java.util.UUID;
 
@@ -20,209 +23,443 @@ import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFRun;
 
 public class EssayFormatter {
+
+    private static final Scanner IN = new Scanner(System.in);
+
     public static void main(String[] args) {
-        String url = "jdbc:mysql://localhost:3306/EssayFormatterDatabase";
-        String username = "root";
-        String password = "lyth2000";
 
-        Scanner userInput2 = new Scanner(System.in);
-        String userConfirmation = "";
-        String email;
-        String name;
-        List<String> stringlist;
+        String name = ask("Please enter your name:");
 
-        System.out.println("Please enter your name:");
-        name = userInput2.nextLine();
+        String email = ask("Please enter your email:")
+                .trim().toLowerCase();
 
-        System.out.println("Please enter your email:");
-        email = userInput2.nextLine();
-
-        UUID userid = UUID.randomUUID();
+        List<String> header;
 
         do {
-            stringlist = createHeader();
-            String header = String.join("\n", stringlist);
-            System.out.println("Your header will look like this: \n\n\n" + header);
-            System.out.println("Does this header look correct? (Yes or No?)");
-            userConfirmation = userInput2.nextLine();
-        } while (userConfirmation.equalsIgnoreCase("No"));
+            header = createHeader();
 
-        String filePath = wordDocWithReferences(stringlist, stringlist.get(4));
+            System.out.println(
+                    "Your header will look like this:\n\n"
+                    + String.join("\n", header));
 
-        String sql = "INSERT INTO USER (userid, name, email) VALUES (?, ?, ?)";
-        String sql2 = "INSERT INTO ESSAYS (userid, fileName) VALUES (?, ?)";
+        } while (!yes("Does this header look correct?"));
+
+        String filePath = writeDocument(header);
+
+        if (filePath != null) {
+            saveToDatabase(name, email, filePath);
+        }
+    }
+
+    // Ask the user a question
+    private static String ask(String prompt) {
+        System.out.println(prompt);
+        return IN.nextLine();
+    }
+
+    // Handle Yes or No questions
+    private static boolean yes(String prompt) {
+        return ask(prompt + " (Yes or No)")
+                .trim().equalsIgnoreCase("Yes");
+    }
+
+    // Create the essay header
+    private static List<String> createHeader() {
+
+        List<String> header = new ArrayList<>();
+
+        header.add(ask("Please submit name:"));
+        header.add(ask("Please submit professor name:"));
+        header.add(ask("Please submit class name:"));
+
+        if (yes("Would you like to use today's date?")) {
+
+            DateTimeFormatter format =
+                    DateTimeFormatter.ofPattern(
+                            "d MMMM yyyy", Locale.US);
+
+            header.add(LocalDate.now().format(format));
+
+        } else {
+            header.add(ask("Please enter desired date:"));
+        }
+
+        header.add(ask("Please submit a title for your essay:"));
+
+        return header;
+    }
+
+    // Read either a Word document or a text file
+    private static List<String> readEssay(String sourcePath)
+            throws IOException {
+
+        List<String> essay = new ArrayList<>();
+
+        sourcePath = sourcePath.trim();
+
+        if (sourcePath.startsWith("\"")
+                && sourcePath.endsWith("\"")) {
+
+            sourcePath = sourcePath.substring(
+                    1, sourcePath.length() - 1);
+        }
+
+        Path path = Path.of(sourcePath);
+
+        if (sourcePath.toLowerCase(Locale.ROOT)
+                .endsWith(".docx")) {
+
+            try (InputStream input = Files.newInputStream(path);
+                 XWPFDocument source = new XWPFDocument(input)) {
+
+                for (XWPFParagraph paragraph :
+                        source.getParagraphs()) {
+
+                    essay.add(paragraph.getText());
+                }
+            }
+
+        } else if (sourcePath.toLowerCase(Locale.ROOT)
+                .endsWith(".txt")) {
+
+            essay.addAll(Files.readAllLines(path));
+
+        } else {
+
+            throw new IOException(
+                    "Please provide a .txt or .docx file.");
+        }
+
+        return essay;
+    }
+
+    // Generate the final Word document
+    private static String writeDocument(List<String> header) {
+
+        String fileName = ask(
+                "What would you like to name your file?").trim();
+
+        if (!fileName.toLowerCase().endsWith(".docx")) {
+            fileName += ".docx";
+        }
+
+        String sourcePath = ask(
+                "Please enter the path of your essay file to copy from:");
+
+        List<String> essay;
 
         try {
-            Class.forName("com.mysql.cj.jdbc.Driver");
-            Connection con = DriverManager.getConnection(url, username, password);
 
-            PreparedStatement pst = con.prepareStatement(sql);
-            pst.setString(1, userid.toString());
-            pst.setString(2, name);
-            pst.setString(3, email);
-
-            PreparedStatement pst2 = con.prepareStatement(sql2);
-            pst2.setString(1, userid.toString());
-            pst2.setString(2, filePath);
-
-            int rowsAffected = pst.executeUpdate();
-            int rowsAffected2 = pst2.executeUpdate();
-            
-            System.out.println(rowsAffected + " row(s) inserted.");
-            con.setAutoCommit(true);
-
-            pst.close();
-            pst2.close();
-            con.close();
-        } catch (SQLException | ClassNotFoundException ex) {
-            ex.printStackTrace();
-        }
-    }
-
-    public static List<String> createHeader() {
-        Scanner userInput = new Scanner(System.in);
-        String name, professor, className, date, title;
-        List<String> stringlist = new ArrayList<>();
-
-        System.out.println("Please submit name: ");
-        name = userInput.nextLine();
-        stringlist.add(name);
-
-        System.out.println("Please submit professor name: ");
-        professor = userInput.nextLine();
-        stringlist.add(professor);
-
-        System.out.println("Please submit class name: ");
-        className = userInput.nextLine();
-        stringlist.add(className);
-
-        System.out.println("Would you like to use today's date? (Yes or No)");
-        if (userInput.nextLine().equalsIgnoreCase("Yes")) {
-            date = LocalDate.now().toString();
-        } else {
-            System.out.println("Please enter desired date:");
-            date = userInput.nextLine();
-        }
-        stringlist.add(date);
-
-        System.out.println("Please submit a title for your essay:");
-        title = userInput.nextLine();
-        stringlist.add(title);
-
-        return stringlist;
-    }
-
-    public static String wordDocWithReferences(List<String> stringlist, String title) {
-        Scanner userInput3 = new Scanner(System.in);
-        stringlist.remove(4);
-
-        System.out.print("What would you like to name your file?: ");
-        String fileName = userInput3.nextLine();
-        fileName = fileName + ".docx";
-
-        try (XWPFDocument file = new XWPFDocument();
-             FileOutputStream output = new FileOutputStream(fileName)) {
-
-            XWPFParagraph content = file.createParagraph();
-            content.setSpacingBetween(2);
-
-            for (String line : stringlist) {
-                XWPFRun run = content.createRun();
-                run.setFontSize(12);
-                run.setFontFamily("Times New Roman");
-                run.setText(line);
-                run.addBreak();
-            }
-
-            XWPFParagraph titleParagraph = file.createParagraph();
-            titleParagraph.setSpacingBetween(2);
-            titleParagraph.setAlignment(ParagraphAlignment.CENTER);
-            XWPFRun titleRun = titleParagraph.createRun();
-            titleRun.setFontSize(12);
-            titleRun.setFontFamily("Times New Roman");
-            titleRun.setText(title);
-
-            System.out.print("Please enter the path of your essay file to copy from: ");
-            String sourcePath = userInput3.nextLine();
-
-            try (BufferedReader reader = new BufferedReader(new FileReader(sourcePath))) {
-                XWPFParagraph bodyParagraph = file.createParagraph();
-                bodyParagraph.setAlignment(ParagraphAlignment.LEFT);
-                bodyParagraph.setFirstLineIndent(700);
-                bodyParagraph.setSpacingBetween(2);
-
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    XWPFRun bodyRun = bodyParagraph.createRun();
-                    bodyRun.setFontSize(12);
-                    bodyRun.setFontFamily("Times New Roman");
-                    bodyRun.setText(line);
-                    bodyRun.addBreak();
-                }
-            } catch (IOException e) {
-                System.out.println("An error occurred while reading the source file.");
-                e.printStackTrace();
-            }
-
-            List<String> citationlist = new ArrayList<>();
-            String answer;
-            System.out.print("Would you like to add citations? (Yes or No): ");
-            answer = userInput3.nextLine();
-
-            while (answer.equalsIgnoreCase("Yes")) {
-                System.out.println("Please enter the author's name of your reference (Last name, first name.):");
-                citationlist.add(userInput3.nextLine() + ".");
-
-                System.out.println("Please enter the title of your website:");
-                citationlist.add(userInput3.nextLine() + ",");
-
-                System.out.println("Please enter the publisher of your website:");
-                citationlist.add(userInput3.nextLine() + ",");
-
-                System.out.println("Please enter the publish date of your reference (mm/dd/yyyy):");
-                citationlist.add(userInput3.nextLine() + ",");
-
-                System.out.println("Please enter the link to your reference:");
-                citationlist.add(userInput3.nextLine());
-
-                System.out.println("Would you like to add another citation? (Yes or No): ");
-                answer = userInput3.nextLine();
-            }
-
-            if (!citationlist.isEmpty()) {
-                XWPFParagraph referencesParagraph = file.createParagraph();
-                referencesParagraph.setAlignment(ParagraphAlignment.LEFT);
-                XWPFRun referencesRun = referencesParagraph.createRun();
-                referencesRun.setFontSize(12);
-                referencesRun.setFontFamily("Times New Roman");
-                referencesRun.setText("References:");
-
-                XWPFParagraph paragraph = file.createParagraph();
-                XWPFRun citationRun = paragraph.createRun();
-                paragraph.setSpacingBetween(2);
-                paragraph.setAlignment(ParagraphAlignment.LEFT);
-
-                int count = 0;
-                for (String citation : citationlist) {
-                    citationRun.setFontSize(12);
-                    citationRun.setFontFamily("Times New Roman");
-                    citationRun.setText(citation);
-                    count++;
-                    if (count == 5) {
-                        citationRun.addBreak();
-                        count = 0;
-                    }
-                }
-            }
-
-            file.write(output);
-            System.out.println("Word document written to: " + fileName);
-            return new java.io.File(fileName).getAbsolutePath();
+            essay = readEssay(sourcePath);
 
         } catch (IOException e) {
-            System.out.println("An error occurred while writing to the file.");
-            e.printStackTrace();
+
+            System.out.println(
+                    "Could not read the essay: " + e.getMessage());
+
             return null;
         }
+
+        // AI integration
+        if (yes("Send the essay to an AI service for a formatting review?")) {
+
+            reviewEssay(essay);
+        }
+
+        List<String> citations = collectCitations();
+
+        try (XWPFDocument doc = new XWPFDocument()) {
+
+            // Add name, professor, class and date
+            for (int i = 0; i < 4; i++) {
+
+                addParagraph(
+                        doc,
+                        header.get(i),
+                        ParagraphAlignment.LEFT,
+                        0);
+            }
+
+            // Center the essay title
+            addParagraph(
+                    doc,
+                    header.get(4),
+                    ParagraphAlignment.CENTER,
+                    0);
+
+            // Add essay paragraphs
+            for (String line : essay) {
+
+                if (!line.isBlank()) {
+
+                    addParagraph(
+                            doc,
+                            line.strip(),
+                            ParagraphAlignment.LEFT,
+                            720);
+                }
+            }
+
+            // Add Works Cited
+            if (!citations.isEmpty()) {
+
+                addParagraph(
+                        doc,
+                        "Works Cited",
+                        ParagraphAlignment.CENTER,
+                        0);
+
+                for (String citation : citations) {
+
+                    addParagraph(
+                            doc,
+                            citation,
+                            ParagraphAlignment.LEFT,
+                            0);
+                }
+            }
+
+            // Save the Word document
+            try (FileOutputStream out =
+                         new FileOutputStream(fileName)) {
+
+                doc.write(out);
+            }
+
+            System.out.println(
+                    "Word document written to: " + fileName);
+
+            return Path.of(fileName)
+                    .toAbsolutePath().toString();
+
+        } catch (IOException e) {
+
+            System.out.println(
+                    "Could not write document: " + e.getMessage());
+
+            return null;
+        }
+    }
+
+    // Send essay to OpenAI and review suggestions
+    private static void reviewEssay(List<String> essay) {
+
+        try {
+
+            System.out.println("Reviewing essay with AI...");
+
+            List<AIReviewer.Suggestion> suggestions =
+                    new AIReviewer().review(essay);
+
+            if (suggestions.isEmpty()) {
+
+                System.out.println("No corrections suggested.");
+                return;
+            }
+
+            System.out.println(
+                    "AI found " + suggestions.size() + " suggestions.");
+
+            for (AIReviewer.Suggestion s : suggestions) {
+
+                System.out.printf(
+                        """
+
+                        Line %d [%s]
+                        Current:   %s
+                        Suggested: %s
+                        Why:       %s
+                        """,
+                        s.line(),
+                        s.category(),
+                        s.original(),
+                        s.suggested(),
+                        s.explanation());
+
+                // Ask permission before applying corrections
+                if (yes("Apply this correction?")) {
+
+                    if (s.line() < 1 || s.line() > essay.size()) {
+                        System.out.println("Invalid line number.");
+                        continue;
+                    }
+
+                    String line = essay.get(s.line() - 1);
+
+                    int at = line.indexOf(s.original());
+
+                    if (at < 0
+                            || at != line.lastIndexOf(s.original())) {
+
+                        System.out.println(
+                                "Skipped: original text changed "
+                                + "or is ambiguous.");
+
+                    } else {
+
+                        String corrected =
+                                line.substring(0, at)
+                                + s.suggested()
+                                + line.substring(
+                                        at + s.original().length());
+
+                        essay.set(s.line() - 1, corrected);
+
+                        System.out.println("Correction applied.");
+                    }
+
+                } else {
+
+                    System.out.println("Correction rejected.");
+                }
+            }
+
+        } catch (AIReviewer.ReviewException e) {
+
+            System.out.println(
+                    "AI review unavailable: " + e.getMessage());
+
+            System.out.println("Continuing without AI review.");
+        }
+    }
+
+    // Collect citations from the user
+    private static List<String> collectCitations() {
+
+        List<String> citations = new ArrayList<>();
+
+        boolean more = yes("Would you like to add citations?");
+
+        while (more) {
+
+            String author = ask(
+                    "Author's name (Last name, First name):");
+
+            String title = ask("Title of your website:");
+
+            String publisher = ask("Publisher of your website:");
+
+            String date = ask("Publish date:");
+
+            String link = ask("Link to your reference:");
+
+            citations.add(
+                    author + ". \"" + title + ".\" "
+                    + publisher + ", " + date + ", " + link + ".");
+
+            more = yes("Would you like to add another citation?");
+        }
+
+        return citations;
+    }
+
+    // Apply basic MLA paragraph formatting
+    private static void addParagraph(
+            XWPFDocument doc,
+            String text,
+            ParagraphAlignment alignment,
+            int firstLineIndent) {
+
+        XWPFParagraph paragraph = doc.createParagraph();
+
+        paragraph.setAlignment(alignment);
+
+        paragraph.setSpacingBetween(2.0);
+
+        paragraph.setSpacingAfter(0);
+
+        paragraph.setFirstLineIndent(firstLineIndent);
+
+        XWPFRun run = paragraph.createRun();
+
+        run.setFontSize(12);
+
+        run.setFontFamily("Times New Roman");
+
+        run.setText(text);
+    }
+
+    // Save user and essay information to MySQL
+    private static void saveToDatabase(
+            String name, String email, String filePath) {
+
+        String url = env(
+                "DB_URL",
+                "jdbc:mysql://localhost:3306/EssayFormatterDatabase");
+
+        String user = env("DB_USER", "root");
+
+        String password = env("DB_PASSWORD", "");
+
+        try (Connection con =
+                     DriverManager.getConnection(
+                             url, user, password)) {
+
+            con.setAutoCommit(false);
+
+            try {
+
+                // Insert user, or keep existing user with same email
+                String insertUser =
+                        "INSERT INTO USERS (userid, name, email) "
+                        + "VALUES (?, ?, ?) "
+                        + "ON DUPLICATE KEY UPDATE userid = userid";
+
+                try (PreparedStatement statement =
+                             con.prepareStatement(insertUser)) {
+
+                    statement.setString(
+                            1, UUID.randomUUID().toString());
+
+                    statement.setString(2, name);
+
+                    statement.setString(3, email);
+
+                    statement.executeUpdate();
+                }
+
+                // Insert essay using the user's existing ID
+                String insertEssay =
+                        "INSERT INTO ESSAYS (userid, fileName) "
+                        + "SELECT userid, ? FROM USERS WHERE email = ?";
+
+                try (PreparedStatement statement =
+                             con.prepareStatement(insertEssay)) {
+
+                    statement.setString(1, filePath);
+
+                    statement.setString(2, email);
+
+                    if (statement.executeUpdate() != 1) {
+                        throw new SQLException(
+                                "Could not save essay record.");
+                    }
+                }
+
+                con.commit();
+
+                System.out.println("Saved to the database.");
+
+            } catch (SQLException e) {
+
+                con.rollback();
+
+                throw e;
+            }
+
+        } catch (SQLException e) {
+
+            System.out.println(
+                    "Database error: " + e.getMessage());
+
+            System.out.println(
+                    "Your Word document was still created.");
+        }
+    }
+
+    // Retrieve environment variables
+    private static String env(String key, String fallback) {
+
+        return System.getenv().getOrDefault(key, fallback);
     }
 }
