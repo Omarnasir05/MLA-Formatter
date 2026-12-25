@@ -42,7 +42,7 @@ public class AIReviewer {
 
         JsonObject body = new JsonObject();
 
-        body.addProperty("model", "gpt-5-mini");
+        body.addProperty("model", "gpt-5.4-mini");
         body.addProperty("store", false);
         body.addProperty("max_output_tokens", 4000);
 

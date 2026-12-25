@@ -68,7 +68,7 @@ public class EssayFormatter {
 
         List<String> header = new ArrayList<>();
 
-        header.add(ask("Please submit name:"));
+        header.add(ask("Please submit your name:"));
         header.add(ask("Please submit professor name:"));
         header.add(ask("Please submit class name:"));
 
